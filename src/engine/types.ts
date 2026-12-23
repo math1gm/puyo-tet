@@ -19,9 +19,17 @@ export type FxEvent =
   | { t: 'lock'; cells: { x: number; y: number }[] }
   | { t: 'drop'; cells: { x: number; y: number }[]; dist: number }
   | { t: 'fall'; cells: { x: number; from: number; to: number }[] }
-  | { t: 'clear'; rows: { y: number; colors: number[] }[] }
+  | { t: 'clear'; rows: { y: number; colors: number[] }[]; combo: number }
   | { t: 'pop'; cells: { x: number; y: number; c: number }[]; chain: number }
   | { t: 'garbage'; n: number }
+  | { t: 'move'; dir: 'left' | 'right' }
+  | { t: 'rotate'; dir: 'rotL' | 'rotR' }
+  /** 빨리 내리기로 한 칸 내려감 */
+  | { t: 'soft' }
+  /** 같은 색 젤리가 새로 이어짐. n = 새로 이어진 곳의 수 */
+  | { t: 'merge'; n: number }
+  /** 젤리를 모두 없앰 */
+  | { t: 'sweep' }
 
 export interface TetrisView {
   kind: 'tetris'

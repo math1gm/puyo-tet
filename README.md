@@ -36,6 +36,7 @@ npm test         # 엔진 테스트
 ## 구조
 
 - `src/engine/` 두 종목 엔진(`puyo.ts` 젤리, `tetris.ts` 블록), 대결 진행(`match.ts`)
+- `src/audio/` 소리 파일 없이 브라우저에서 합성하는 효과음(`sfx.ts`)과 배경음악(`music.ts`), 켜고 끄기(`sound.ts`)
 - `src/ui/` 화면과 입력(`gameUi.ts`), 보드(`boardView.ts`), 블록·젤리(`pieces.ts`), 캐릭터(`mascots.ts`), 배경(`background.ts`), 이펙트(`fx.ts`)
 
 점수는 보여 주기용이며 승패에는 영향을 주지 않습니다.

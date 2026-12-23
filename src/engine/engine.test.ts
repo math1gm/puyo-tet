@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { stepNote } from '../audio/sfx'
 import { Match, createBoard } from './match'
 import { PuyoBoard } from './puyo'
 import { TetrisBoard } from './tetris'
@@ -109,5 +110,44 @@ describe('Match', () => {
   it('같은 종목끼리도 보드를 만들 수 있다', () => {
     expect(createBoard('puyo', 1).kind).toBe('puyo')
     expect(createBoard('tetris', 1).kind).toBe('tetris')
+  })
+})
+
+describe('소리 신호', () => {
+  it('연쇄·줄 수가 늘수록 음이 높아진다', () => {
+    for (let i = 1; i < 14; i++) expect(stepNote(i + 1)).toBeGreaterThan(stepNote(i))
+  })
+
+  it('같은 색 젤리가 이어지면 merge, 아니면 신호가 없다', () => {
+    const run = (color: number) => {
+      const b = new PuyoBoard(1)
+      b.grid[12][0] = 1
+      b.phase = 'settle'
+      b.timer = 0
+      runUntilFall(b)
+      b.events.length = 0
+      b.grid[12][1] = color
+      b.phase = 'settle'
+      b.timer = 0
+      runUntilFall(b)
+      return b.events.filter((e) => e.t === 'merge').length
+    }
+    expect(run(1)).toBe(1)
+    expect(run(2)).toBe(0)
+  })
+
+  it('판이 끝나면 승패 소리, 경기가 끝나면 우승 소리를 낸다', () => {
+    const heard: string[] = []
+    const m = new Match((n) => heard.push(n))
+    m.newMatch()
+    m.choose(0, 'puyo')
+    m.choose(1, 'tetris')
+    m.toggleReady(0)
+    m.toggleReady(1)
+    for (let i = 0; i < 70; i++) m.update(50)
+    m.wins = [1, 0]
+    m.boards![1].dead = true
+    for (let i = 0; i < 80; i++) m.update(50)
+    expect(heard).toEqual(expect.arrayContaining(['chooseJelly', 'chooseBlock', 'ready', 'count', 'go', 'ko', 'roundWin', 'matchWin']))
   })
 })

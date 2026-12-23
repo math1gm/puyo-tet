@@ -1,6 +1,6 @@
 import { Match, PICK_MS, ROUND_LIMIT_MS } from '../engine/match'
-import type { Side } from '../engine/match'
-import { isMuted, setMuted, sfx } from '../engine/sfx'
+import type { Play, Side } from '../engine/match'
+import { sound } from '../audio/sound'
 import { GARBAGE_RATE, KIND_LABEL } from '../engine/types'
 import type { Action, Kind } from '../engine/types'
 import { paintBackground } from './background'
@@ -58,6 +58,8 @@ interface Hit {
   h: number
   hold?: { p: Side; a: Action }
 }
+
+const sfx: Play = (n, level, side, delay) => sound.play(n, level, side, delay)
 
 const contains = (h: Hit, x: number, y: number) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h
 
@@ -156,6 +158,7 @@ export class GameUi {
 
   private onDown(e: PointerEvent): void {
     e.preventDefault()
+    sound.unlock()
     const { x, y } = this.toV(e)
     const hit = [...this.hits].reverse().find((h) => contains(h, x, y)) ?? null
     this.pointers.set(e.pointerId, { hit })
@@ -175,6 +178,7 @@ export class GameUi {
   }
 
   private onUp(e: PointerEvent, ok: boolean): void {
+    sound.unlock() // 터치 화면은 손을 뗄 때 소리 사용이 허락된다
     const ptr = this.pointers.get(e.pointerId)
     this.pointers.delete(e.pointerId)
     if (ptr?.hit) {
@@ -188,6 +192,7 @@ export class GameUi {
   }
 
   private onKey(e: KeyboardEvent, down: boolean): void {
+    sound.unlock()
     const k = KEYMAP[e.code]
     if (!k) return
     e.preventDefault()
@@ -198,19 +203,29 @@ export class GameUi {
   private activate(id: string): void {
     const m = this.m
     if (id === 'menu:start') {
-      sfx('pick')
+      sfx('button')
       m.newMatch()
     } else if (id === 'sound') {
-      setMuted(!isMuted())
+      sound.setMuted(!sound.muted)
+      sfx('button')
     } else if (id === 'home') {
       const now = performance.now()
       if (m.phase === 'countdown' || m.phase === 'play') {
-        if (now < this.homeArmedUntil) m.goMenu()
-        else this.homeArmedUntil = now + 2500
-      } else m.goMenu()
-    } else if (id === 'end:again') m.newMatch()
-    else if (id === 'end:menu') m.goMenu()
-    else if (id.startsWith('pick:')) {
+        if (now >= this.homeArmedUntil) {
+          this.homeArmedUntil = now + 2500
+          sfx('button')
+          return
+        }
+      }
+      sfx('home')
+      m.goMenu()
+    } else if (id === 'end:again') {
+      sfx('button')
+      m.newMatch()
+    } else if (id === 'end:menu') {
+      sfx('home')
+      m.goMenu()
+    } else if (id.startsWith('pick:')) {
       const [, p, what] = id.split(':')
       if (what === 'ready') m.toggleReady(Number(p) as Side)
       else m.choose(Number(p) as Side, what as Kind)
@@ -231,6 +246,7 @@ export class GameUi {
   /** 엔진 신호를 읽어 연출을 진행한다 */
   private step(dt: number): void {
     const m = this.m
+    sound.setScene(m.phase, m.phase === 'play' && m.speed() > 1 ? Math.min(1.2 + (m.speed() - 2) * 0.1, 1.5) : 1)
     if (m.phase !== this.shownPhase) {
       if (m.phase === 'countdown' || m.phase === 'menu' || m.phase === 'pick') {
         this.fx.clear()
@@ -348,10 +364,15 @@ export class GameUi {
     })
   }
 
-  private soundButton(x: number, y: number, size: number): void {
-    const pressed = this.hit('sound', x, y, size, size)
-    const off = this.candy('snd', x, y, size, size, size / 2, ['#c9a2ff', '#7b3fe0', '#3c1590'], pressed)
-    drawIcon(this.ctx, isMuted() ? 'mute' : 'sound', x + size / 2, y + size / 2 + off, size * 0.5, '#ffffff')
+  /** 배경음악과 효과음을 한 번에 켜고 끄는 버튼 */
+  private soundButton(cx: number, y: number, w: number, h: number, long = true): void {
+    const x = cx - w / 2
+    const pressed = this.hit('sound', x, y, w, h)
+    const cols: [string, string, string] = sound.muted ? ['#b9bdd0', '#6b7190', '#343a52'] : ['#c9a2ff', '#7b3fe0', '#3c1590']
+    const off = this.candy(sound.muted ? 'snd0' : 'snd1', x, y, w, h, h / 2, cols, pressed)
+    drawIcon(this.ctx, sound.muted ? 'mute' : 'sound', x + h * 0.56, y + h / 2 + off, h * 0.48, '#ffffff')
+    const s = long ? (sound.muted ? '소리 켜기' : '소리 끄기') : sound.muted ? '꺼짐' : '켜짐'
+    label(this.ctx, this.sp, s, x + h * 0.9 + (w - h * 1.1) / 2, y + h / 2 + off, long ? 36 : 28, { fill: '#ffffff', stroke: cols[2], sw: 4 })
   }
 
   private logo(y: number, k: number, now: number): void {
@@ -407,7 +428,7 @@ export class GameUi {
     const pressed = this.hit('menu:start', CX - w / 2, 812, w, h)
     const off = this.candy('start', CX - w / 2, 812, w, h, 75, ['#ffe46b', '#ff9a1f', '#a84300'], pressed)
     label(c, this.sp, '시작하기', CX, 812 + h / 2 + off, 80, { fill: '#ffffff', stroke: '#a84300', sw: 8 })
-    this.soundButton(CX - 42, 32, 84)
+    this.soundButton(CX, 28, 250, 80)
   }
 
   private kindCard(p: Side, kind: Kind, x: number, y: number, w: number, h: number, now: number): void {
@@ -497,7 +518,7 @@ export class GameUi {
       label(c, this.sp, k0 && k1 ? `${KIND_LABEL[k0]} 대결!` : '고르는 중…', CX, 632, 40, { fill: '#ffffff' })
       label(c, this.sp, '못 고르면 랜덤!', CX, 690, 28, { fill: '#cbb8ff' })
     }
-    this.soundButton(CX - 42, 800, 84)
+    this.soundButton(CX, 800, 250, 84)
   }
 
   private drawPad(p: Side, enabled: boolean): void {
@@ -586,12 +607,12 @@ export class GameUi {
       })
     }
 
-    this.soundButton(CX - 140, 806, 78)
+    this.soundButton(CX - 74, 806, 142, 78, false)
     const armed = performance.now() < this.homeArmedUntil && (m.phase === 'play' || m.phase === 'countdown')
-    const pressed = this.hit('home', CX - 46, 806, 186, 78)
+    const pressed = this.hit('home', CX + 4, 806, 142, 78)
     const cols: [string, string, string] = armed ? ['#ff9a8a', '#e0213f', '#7a0a20'] : ['#c9a2ff', '#7b3fe0', '#3c1590']
-    const off = this.candy(armed ? 'home1' : 'home0', CX - 46, 806, 186, 78, 39, cols, pressed)
-    label(c, this.sp, armed ? '한 번 더!' : '처음으로', CX + 47, 845 + off, 34, { fill: '#ffffff', stroke: cols[2], sw: 4 })
+    const off = this.candy(armed ? 'home1' : 'home0', CX + 4, 806, 142, 78, 39, cols, pressed)
+    label(c, this.sp, armed ? '한 번 더!' : '처음으로', CX + 75, 845 + off, 29, { fill: '#ffffff', stroke: cols[2], sw: 4 })
 
     // 승리 별
     this.card('win', CX - 172, 936, 344, 98, ['#33156f', '#1b0a48'])
@@ -679,6 +700,7 @@ export class GameUi {
     drawMascot(c, w, CX, 700, 1.95, 'happy', now)
     this.bigText(`${SIDE_NAME[w]} 우승!`, CX, 170, 150, ['#fff7a8', '#ffa51f'], '#a3231a')
     label(c, this.sp, `${this.m.wins[0]} : ${this.m.wins[1]}`, CX, 770, 84, { fill: '#ffffff', stroke: '#3c1590', sw: 8 })
+    this.soundButton(VW - 175, 36, 250, 84)
     const bw = 420
     const bh = 140
     const by = 860

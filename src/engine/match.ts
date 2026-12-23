@@ -1,5 +1,5 @@
 import { PuyoBoard } from './puyo'
-import type { SfxName } from './sfx'
+import type { SfxName } from '../audio/sfx'
 import { TetrisBoard } from './tetris'
 import type { Action, Board, Kind } from './types'
 
@@ -12,6 +12,8 @@ export const WINS_NEEDED = 2
 
 export type Phase = 'menu' | 'pick' | 'countdown' | 'play' | 'roundEnd' | 'matchEnd'
 export type Side = 0 | 1
+/** 소리 내기: 이름, 세기·높이, 어느 선수 쪽, 늦출 시간(초) */
+export type Play = (n: SfxName, level?: number, side?: Side, delay?: number) => void
 
 export function createBoard(kind: Kind, seed: number): Board {
   return kind === 'puyo' ? new PuyoBoard(seed) : new TetrisBoard(seed)
@@ -35,9 +37,10 @@ export class Match {
   private frame = 0
   private lastCountSec = 0
 
-  private play: (n: SfxName) => void
+  private play: Play
+  private fastTold = false
 
-  constructor(play: (n: SfxName) => void = () => {}) {
+  constructor(play: Play = () => {}) {
     this.play = play
   }
 
@@ -81,13 +84,13 @@ export class Match {
   choose(p: Side, k: Kind): void {
     if (this.phase !== 'pick' || this.ready[p]) return
     this.choice[p] = k
-    this.play('pick')
+    this.play(k === 'puyo' ? 'chooseJelly' : 'chooseBlock', 1, p)
   }
 
   toggleReady(p: Side): void {
     if (this.phase !== 'pick' || this.choice[p] === null) return
     this.ready[p] = !this.ready[p]
-    this.play('pick')
+    this.play(this.ready[p] ? 'ready' : 'unready', 1, p)
     if (this.ready[0] && this.ready[1]) this.finalizePick()
   }
 
@@ -101,6 +104,7 @@ export class Match {
     this.boards = [createBoard(k0, seed + (k0 === 'puyo' ? 1 : 2)), createBoard(k1, seed + (k1 === 'puyo' ? 1 : 2))]
     this.attacks = []
     this.roundMs = 0
+    this.fastTold = false
     this.countMs = COUNT_MS
     this.lastCountSec = 4
     this.phase = 'countdown'
@@ -127,7 +131,7 @@ export class Match {
       const sec = Math.ceil(this.countMs / 1000)
       if (sec !== this.lastCountSec && sec > 0) {
         this.lastCountSec = sec
-        this.play('tick')
+        this.play('count', sec)
       }
       if (this.countMs <= 0) {
         this.phase = 'play'
@@ -136,6 +140,10 @@ export class Match {
     } else if (this.phase === 'play' && this.boards) {
       this.roundMs += dt
       const sp = this.speed()
+      if (sp > 1 && !this.fastTold) {
+        this.fastTold = true
+        this.play('speedUp')
+      }
       const order: Side[] = this.frame % 2 === 0 ? [0, 1] : [1, 0]
       for (const p of order) {
         const b = this.boards[p]
@@ -146,7 +154,7 @@ export class Match {
           const left = b.cancel(atk)
           if (left > 0) this.boards[(1 - p) as Side].addPending(left)
           this.attacks.push({ from: p, made: atk, sent: left })
-          this.play('attack')
+          this.play('attack', atk / 4, p)
         }
       }
       const d0 = this.boards[0].dead
@@ -157,7 +165,7 @@ export class Match {
       if (this.endMs <= 0) {
         if (this.matchWinner !== null) {
           this.phase = 'matchEnd'
-          this.play('win')
+          this.play('matchWin')
         } else this.beginPick()
       }
     }
@@ -169,6 +177,12 @@ export class Match {
     if (w === 0 || w === 1) this.wins[w]++
     this.phase = 'roundEnd'
     this.endMs = ROUND_END_MS
-    this.play('roundEnd')
+    if (w === -1) {
+      this.play('ko')
+      this.play('draw', 1, undefined, 0.6)
+    } else {
+      this.play('ko', 1, w === 0 ? 1 : 0)
+      this.play('roundWin', 1, w, 0.65)
+    }
   }
 }

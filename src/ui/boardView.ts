@@ -1,4 +1,4 @@
-import type { SfxName } from '../engine/sfx'
+import type { Play } from '../engine/match'
 import { GARBAGE_RATE } from '../engine/types'
 import type { Board, FxEvent, PuyoView, TetrisView } from '../engine/types'
 import { circle, label, rr, vgrad } from './draw'
@@ -69,15 +69,21 @@ export class BoardView {
     this.shake = Math.min(320, 160 + amount * 12)
   }
 
-  private consume(b: Board, fx: Fx, play: (n: SfxName, level?: number) => void): void {
+  private consume(b: Board, fx: Fx, play: Play): void {
     const cell = b.kind === 'puyo' ? 60 : 36
     const px = (x: number) => BX[this.p] + (x + 0.5) * cell
     const py = (y: number) => BY + (y + 0.5) * cell
     for (const e of b.events as FxEvent[]) {
       if (e.t === 'lock') {
         for (const q of e.cells) this.squash.set(`${q.x},${q.y}`, 0)
-        play('lock')
-      } else if (e.t === 'drop') {
+        play(b.kind === 'puyo' ? 'lockJelly' : 'lockBlock', 1, this.p)
+      } else if (e.t === 'move') play(e.dir, 1, this.p)
+      else if (e.t === 'rotate') play(e.dir, 1, this.p)
+      else if (e.t === 'soft') play('soft', 1, this.p)
+      else if (e.t === 'merge') play('merge', e.n, this.p)
+      else if (e.t === 'sweep') play('sweep', 1, this.p, 0.05)
+      else if (e.t === 'drop') {
+        play('drop', 1, this.p)
         for (const x of new Set(e.cells.map((q) => q.x))) {
           const top = Math.min(...e.cells.filter((q) => q.x === x).map((q) => q.y))
           const h = Math.min(top, e.dist) * cell
@@ -85,29 +91,33 @@ export class BoardView {
         }
       } else if (e.t === 'fall') {
         for (const q of e.cells) this.falls.set(`${q.x},${q.to}`, { from: q.from, to: q.to, t: 0 })
+        // 화면에서 바닥에 닿는 순간에 맞춘다
+        play('land', 1, this.p, 0.14)
       } else if (e.t === 'clear') {
         for (const r of e.rows) {
           this.flashes.push({ x: 0, y: r.y * cell, w: BW, h: cell, t: 0, max: 420 })
           r.colors.forEach((c, x) => fx.burst(px(x), py(r.y), BLOCK_GLOW[c], e.rows.length >= 3 ? 4 : 2, 260 + e.rows.length * 50))
         }
         this.cheer(700 + e.rows.length * 300)
-        play('clear', e.rows.length)
+        if (e.rows.length >= 4) play('sweep', 1, this.p)
+        else play('clear', e.rows.length + e.combo - 1, this.p)
       } else if (e.t === 'pop') {
         for (const q of e.cells) {
           this.flashes.push({ x: q.x * cell, y: q.y * cell, w: cell, h: cell, t: 0, max: 380 })
           fx.burst(px(q.x), py(q.y), JELLY_GLOW[q.c], Math.min(4 + e.chain * 2, 12), 220 + e.chain * 45)
         }
         this.cheer(700 + e.chain * 250)
-        play('pop', e.chain)
+        play('pop', e.chain, this.p)
       } else {
         if (b.kind === 'tetris') this.rise = Math.max(this.rise, e.n * cell)
         this.hitBy(e.n)
+        play('garbage', b.kind === 'tetris' ? e.n : e.n / 3, this.p)
       }
     }
     b.events.length = 0
   }
 
-  update(dt: number, b: Board, fx: Fx, play: (n: SfxName, level?: number) => void): void {
+  update(dt: number, b: Board, fx: Fx, play: Play): void {
     this.consume(b, fx, play)
     for (const [k, f] of this.falls) if ((f.t += dt) > 220) this.falls.delete(k)
     for (const [k, t] of this.squash) {

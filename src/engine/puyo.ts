@@ -43,6 +43,7 @@ export class PuyoBoard implements Board {
   private pair: [number, number] = [1, 1]
   private flash: boolean[][] = this.emptyFlash()
   private carry = 0
+  private links = 0
   private attackOut = 0
   private gravAcc = 0
   private lockT = 0
@@ -103,6 +104,7 @@ export class PuyoBoard implements Board {
     if (this.phase !== 'fall') return
     if (this.canPlace(this.axis.x + dx, this.axis.y, this.rot)) {
       this.axis.x += dx
+      this.events.push({ t: 'move', dir: dx < 0 ? 'left' : 'right' })
       this.touched()
     }
   }
@@ -110,8 +112,10 @@ export class PuyoBoard implements Board {
   private rotate(dir: 1 | -1): void {
     if (this.phase !== 'fall') return
     const nr = (this.rot + dir + 4) % 4
+    const turned = { t: 'rotate', dir: dir < 0 ? 'rotL' : 'rotR' } as const
     if (this.canPlace(this.axis.x, this.axis.y, nr)) {
       this.rot = nr
+      this.events.push(turned)
       this.touched()
       return
     }
@@ -121,6 +125,7 @@ export class PuyoBoard implements Board {
     if (this.canPlace(kx, ky, nr)) {
       this.axis = { x: kx, y: ky }
       this.rot = nr
+      this.events.push(turned)
       this.touched()
     }
   }
@@ -184,6 +189,19 @@ export class PuyoBoard implements Board {
     return moved.length > 0
   }
 
+  /** 같은 색끼리 맞닿은 곳의 수 */
+  private countLinks(): number {
+    let n = 0
+    for (let y = 1; y < P_H; y++)
+      for (let x = 0; x < P_W; x++) {
+        const c = this.grid[y][x]
+        if (c < 1 || c > P_COLORS) continue
+        if (x + 1 < P_W && this.grid[y][x + 1] === c) n++
+        if (y + 1 < P_H && this.grid[y + 1][x] === c) n++
+      }
+    return n
+  }
+
   private findGroups(): [number, number][][] {
     const seen = this.emptyFlash()
     const groups: [number, number][][] = []
@@ -219,7 +237,14 @@ export class PuyoBoard implements Board {
         return
       }
       const groups = this.findGroups()
+      const links = this.countLinks()
+      if (links > this.links) this.events.push({ t: 'merge', n: links - this.links })
+      this.links = links
       if (groups.length === 0) {
+        if (this.chain > 0 && this.grid.every((row) => row.every((c) => c === 0))) {
+          this.events.push({ t: 'sweep' })
+          this.popup = { text: '싹쓸이!', ttl: 1300, total: 1300, power: 5 }
+        }
         this.endChain()
         return
       }
@@ -262,6 +287,7 @@ export class PuyoBoard implements Board {
           }
         }
       }
+      this.links = this.countLinks()
       this.flash = this.emptyFlash()
       this.phase = 'settle'
       this.timer = SETTLE_MS
@@ -322,8 +348,10 @@ export class PuyoBoard implements Board {
     this.gravAcc += dt
     while (this.gravAcc >= interval) {
       this.gravAcc -= interval
-      if (this.canPlace(this.axis.x, this.axis.y + 1, this.rot)) this.axis.y++
-      else {
+      if (this.canPlace(this.axis.x, this.axis.y + 1, this.rot)) {
+        this.axis.y++
+        if (this.inputs.soft) this.events.push({ t: 'soft' })
+      } else {
         this.gravAcc = 0
         break
       }

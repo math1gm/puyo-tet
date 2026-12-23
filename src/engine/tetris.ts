@@ -125,6 +125,7 @@ export class TetrisBoard implements Board {
   private shift(dx: number): void {
     if (!this.collides(this.cur, dx, 0)) {
       this.cur.x += dx
+      this.events.push({ t: 'move', dir: dx < 0 ? 'left' : 'right' })
       this.touched()
     }
   }
@@ -137,6 +138,7 @@ export class TetrisBoard implements Board {
         this.cur.r = nr
         this.cur.x += kx
         this.cur.y += ky
+        this.events.push({ t: 'rotate', dir: dir < 0 ? 'rotL' : 'rotR' })
         this.touched()
         return
       }
@@ -181,7 +183,7 @@ export class TetrisBoard implements Board {
       const rows = this.grid
         .map((row, y) => ({ y: y - HIDDEN, colors: row }))
         .filter((r) => r.colors.every((c) => c !== 0))
-      this.events.push({ t: 'clear', rows })
+      this.events.push({ t: 'clear', rows, combo: this.combo + 1 })
       while (kept.length < T_H) kept.unshift(Array<number>(T_W).fill(0))
       this.grid = kept
       this.combo++
@@ -233,8 +235,10 @@ export class TetrisBoard implements Board {
     this.gravAcc += dt
     while (this.gravAcc >= interval) {
       this.gravAcc -= interval
-      if (!this.collides(this.cur, 0, 1)) this.cur.y++
-      else {
+      if (!this.collides(this.cur, 0, 1)) {
+        this.cur.y++
+        if (this.inputs.soft) this.events.push({ t: 'soft' })
+      } else {
         this.gravAcc = 0
         break
       }
