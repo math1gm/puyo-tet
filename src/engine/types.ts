@@ -1,0 +1,46 @@
+export type Action = 'left' | 'right' | 'down' | 'drop' | 'rotL' | 'rotR'
+export type Kind = 'puyo' | 'tetris'
+
+/** 테트리스 1줄 공격 = 뿌요 방해 뿌요 N개. 실제로 해 보면서 조정하는 환산 비율. */
+export const GARBAGE_RATE = 4
+
+export const KIND_LABEL: Record<Kind, string> = { puyo: '뿌요뿌요', tetris: '테트리스' }
+
+export interface Popup {
+  text: string
+  ttl: number
+}
+
+export interface TetrisView {
+  kind: 'tetris'
+  grid: number[][]
+  active: { x: number; y: number; c: number }[]
+  ghost: { x: number; y: number }[]
+  next: number[]
+}
+
+export interface PuyoView {
+  kind: 'puyo'
+  grid: number[][]
+  active: { x: number; y: number; c: number }[]
+  flash: boolean[][]
+  next: [number, number][]
+  chain: number
+}
+
+export interface Board {
+  readonly kind: Kind
+  dead: boolean
+  /** 아직 떨어지지 않은 들어올 방해량 (뿌요 방해 뿌요 개수 단위) */
+  pending: number
+  popup: Popup | null
+  update(dtMs: number, speed: number): void
+  press(a: Action, down: boolean): void
+  releaseAll(): void
+  /** 마지막 호출 이후 만든 공격량(방해 뿌요 단위)을 꺼낸다 */
+  takeAttack(): number
+  /** 내가 만든 공격으로 들어올 방해를 상쇄하고, 남은 공격량을 돌려준다 */
+  cancel(units: number): number
+  addPending(units: number): void
+  view(): TetrisView | PuyoView
+}
