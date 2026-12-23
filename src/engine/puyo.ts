@@ -1,6 +1,6 @@
 import { Inputs } from './inputs'
 import { mulberry32 } from './rng'
-import type { Action, Board, Popup, PuyoView } from './types'
+import type { Action, Board, FxEvent, Popup, PuyoView } from './types'
 
 export const P_W = 6
 export const P_H = 13 // 0번 줄은 숨겨진 줄, 1~12번 줄이 보이는 칸
@@ -13,7 +13,8 @@ const DY = [-1, 0, 1, 0]
 const BASE_GRAVITY_MS = 600
 const LOCK_MS = 350
 const FLASH_MS = 380
-const SETTLE_MS = 180
+const SETTLE_MS = 40
+const FALL_MS = 160 // 떨어지는 모습을 보여 준 뒤 연결을 확인한다
 const TARGET_POINTS = 70
 const MAX_OJAMA_DROP = 30
 
@@ -29,6 +30,8 @@ export class PuyoBoard implements Board {
   dead = false
   pending = 0
   popup: Popup | null = null
+  score = 0
+  events: FxEvent[] = []
   phase: Phase = 'fall'
   timer = 0
   chain = 0
@@ -124,7 +127,13 @@ export class PuyoBoard implements Board {
 
   private hardDrop(): void {
     if (this.phase !== 'fall') return
-    while (this.canPlace(this.axis.x, this.axis.y + 1, this.rot)) this.axis.y++
+    let dist = 0
+    while (this.canPlace(this.axis.x, this.axis.y + 1, this.rot)) {
+      this.axis.y++
+      dist++
+    }
+    this.score += dist
+    if (dist > 0) this.events.push({ t: 'drop', cells: this.pairCells(), dist })
     this.lockPair()
   }
 
@@ -137,7 +146,15 @@ export class PuyoBoard implements Board {
     else if (a === 'drop') this.hardDrop()
   }
 
+  private pairCells(): { x: number; y: number }[] {
+    return [
+      { x: this.axis.x, y: this.axis.y - 1 },
+      { x: this.axis.x + DX[this.rot], y: this.axis.y + DY[this.rot] - 1 },
+    ]
+  }
+
   private lockPair(): void {
+    this.events.push({ t: 'lock', cells: this.pairCells() })
     const cx = this.axis.x + DX[this.rot]
     const cy = this.axis.y + DY[this.rot]
     this.grid[this.axis.y][this.axis.x] = this.pair[0]
@@ -148,7 +165,9 @@ export class PuyoBoard implements Board {
     this.carry = 0
   }
 
-  private applyGravity(): void {
+  /** 하나라도 떨어졌으면 true */
+  private applyGravity(): boolean {
+    const moved: { x: number; from: number; to: number }[] = []
     for (let x = 0; x < P_W; x++) {
       let write = P_H - 1
       for (let y = P_H - 1; y >= 0; y--) {
@@ -156,10 +175,13 @@ export class PuyoBoard implements Board {
         if (c !== 0) {
           this.grid[y][x] = 0
           this.grid[write][x] = c
+          if (write !== y) moved.push({ x, from: y - 1, to: write - 1 })
           write--
         }
       }
     }
+    if (moved.length > 0) this.events.push({ t: 'fall', cells: moved })
+    return moved.length > 0
   }
 
   private findGroups(): [number, number][][] {
@@ -192,7 +214,10 @@ export class PuyoBoard implements Board {
 
   private advance(): void {
     if (this.phase === 'settle') {
-      this.applyGravity()
+      if (this.applyGravity()) {
+        this.timer = FALL_MS
+        return
+      }
       const groups = this.findGroups()
       if (groups.length === 0) {
         this.endChain()
@@ -212,10 +237,16 @@ export class PuyoBoard implements Board {
       const power = CHAIN_POWER[Math.min(this.chain, CHAIN_POWER.length - 1)]
       const mult = Math.min(999, Math.max(1, power + COLOR_BONUS[Math.min(colors.size, 5)] + groupBonus))
       this.carry += 10 * cleared * mult
+      this.score += 10 * cleared * mult
+      this.events.push({
+        t: 'pop',
+        chain: this.chain,
+        cells: groups.flat().map(([x, y]) => ({ x, y: y - 1, c: this.grid[y][x] })),
+      })
       const ojama = Math.floor(this.carry / TARGET_POINTS)
       this.carry -= ojama * TARGET_POINTS
       this.attackOut += ojama
-      if (this.chain >= 2) this.popup = { text: `${this.chain}연쇄!`, ttl: 1300 }
+      if (this.chain >= 2) this.popup = { text: `${this.chain}연쇄!`, ttl: 1300, total: 1300, power: this.chain }
       this.phase = 'flash'
       this.timer = FLASH_MS
     } else if (this.phase === 'flash') {
@@ -253,6 +284,7 @@ export class PuyoBoard implements Board {
     const n = Math.min(this.pending, MAX_OJAMA_DROP)
     if (n <= 0) return
     this.pending -= n
+    this.events.push({ t: 'garbage', n })
     const rows = Math.floor(n / P_W)
     const extra = n % P_W
     const cols = Array.from({ length: P_W }, (_, i) => i)

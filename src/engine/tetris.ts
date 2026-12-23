@@ -1,7 +1,7 @@
 import { Inputs } from './inputs'
 import { mulberry32 } from './rng'
 import { GARBAGE_RATE } from './types'
-import type { Action, Board, Popup, TetrisView } from './types'
+import type { Action, Board, FxEvent, Popup, TetrisView } from './types'
 
 export const T_W = 10
 export const T_H = 22 // 위 2줄은 숨겨진 줄
@@ -43,6 +43,8 @@ const BASE_GRAVITY_MS = 800
 const LOCK_MS = 500
 const ATTACK_BY_LINES = [0, 0, 1, 2, 4]
 const MAX_GARBAGE_LINES = 8
+const SCORE_BY_LINES = [0, 100, 300, 500, 800]
+const HIDDEN = T_H - T_VIS
 
 interface Piece {
   t: number
@@ -58,6 +60,8 @@ export class TetrisBoard implements Board {
   dead = false
   pending = 0
   popup: Popup | null = null
+  score = 0
+  events: FxEvent[] = []
 
   private rng: () => number
   private bag: number[] = []
@@ -140,7 +144,13 @@ export class TetrisBoard implements Board {
   }
 
   private hardDrop(): void {
-    while (!this.collides(this.cur, 0, 1)) this.cur.y++
+    let dist = 0
+    while (!this.collides(this.cur, 0, 1)) {
+      this.cur.y++
+      dist++
+    }
+    this.score += dist * 2
+    if (dist > 0) this.events.push({ t: 'drop', cells: this.curCells(), dist })
     this.lock()
   }
 
@@ -153,7 +163,12 @@ export class TetrisBoard implements Board {
     else if (a === 'drop') this.hardDrop()
   }
 
+  private curCells(): { x: number; y: number }[] {
+    return ROT[this.cur.t][this.cur.r].map(([cx, cy]) => ({ x: this.cur.x + cx, y: this.cur.y + cy - HIDDEN }))
+  }
+
   private lock(): void {
+    this.events.push({ t: 'lock', cells: this.curCells() })
     for (const [cx, cy] of ROT[this.cur.t][this.cur.r]) {
       const x = this.cur.x + cx
       const y = this.cur.y + cy
@@ -163,14 +178,24 @@ export class TetrisBoard implements Board {
     const kept = this.grid.filter((row) => row.some((c) => c === 0))
     const lines = T_H - kept.length
     if (lines > 0) {
+      const rows = this.grid
+        .map((row, y) => ({ y: y - HIDDEN, colors: row }))
+        .filter((r) => r.colors.every((c) => c !== 0))
+      this.events.push({ t: 'clear', rows })
       while (kept.length < T_H) kept.unshift(Array<number>(T_W).fill(0))
       this.grid = kept
       this.combo++
       const comboBonus = this.combo <= 0 ? 0 : Math.min(4, Math.floor((this.combo + 1) / 2))
       const sendLines = ATTACK_BY_LINES[lines] + comboBonus
       this.attackOut += sendLines * GARBAGE_RATE
-      const base = lines === 4 ? '테트리스!' : `${lines}줄`
-      this.popup = { text: this.combo > 0 ? `${base} ${this.combo}콤보` : base, ttl: 1200 }
+      const base = lines === 4 ? '4줄 싹쓸이!' : `${lines}줄!`
+      this.score += SCORE_BY_LINES[lines] + Math.max(0, this.combo) * 50
+      this.popup = {
+        text: this.combo > 0 ? `${base} ${this.combo}콤보` : base,
+        ttl: 1200,
+        total: 1200,
+        power: lines + Math.max(0, this.combo),
+      }
     } else {
       this.combo = -1
       this.applyGarbage()
@@ -185,6 +210,7 @@ export class TetrisBoard implements Board {
     for (let y = 0; y < n; y++) {
       if (this.grid[y].some((c) => c !== 0)) this.dead = true
     }
+    this.events.push({ t: 'garbage', n })
     const hole = Math.floor(this.rng() * T_W)
     this.grid.splice(0, n)
     for (let i = 0; i < n; i++) {

@@ -4,12 +4,24 @@ export type Kind = 'puyo' | 'tetris'
 /** 테트리스 1줄 공격 = 뿌요 방해 뿌요 N개. 실제로 해 보면서 조정하는 환산 비율. */
 export const GARBAGE_RATE = 4
 
-export const KIND_LABEL: Record<Kind, string> = { puyo: '뿌요뿌요', tetris: '테트리스' }
+export const KIND_LABEL: Record<Kind, string> = { puyo: '말랑젤리', tetris: '네모블록' }
 
 export interface Popup {
   text: string
   ttl: number
+  total: number
+  /** 연출 크기 (1=작게, 클수록 화려하게) */
+  power: number
 }
+
+/** 화면 연출용 신호. 좌표는 모두 보이는 칸 기준이며 게임 규칙에는 영향을 주지 않는다. */
+export type FxEvent =
+  | { t: 'lock'; cells: { x: number; y: number }[] }
+  | { t: 'drop'; cells: { x: number; y: number }[]; dist: number }
+  | { t: 'fall'; cells: { x: number; from: number; to: number }[] }
+  | { t: 'clear'; rows: { y: number; colors: number[] }[] }
+  | { t: 'pop'; cells: { x: number; y: number; c: number }[]; chain: number }
+  | { t: 'garbage'; n: number }
 
 export interface TetrisView {
   kind: 'tetris'
@@ -34,6 +46,9 @@ export interface Board {
   /** 아직 떨어지지 않은 들어올 방해량 (뿌요 방해 뿌요 개수 단위) */
   pending: number
   popup: Popup | null
+  /** 보여 주기용 점수. 승패는 버티기로만 정한다. */
+  score: number
+  events: FxEvent[]
   update(dtMs: number, speed: number): void
   press(a: Action, down: boolean): void
   releaseAll(): void

@@ -23,9 +23,10 @@ function tone(freq: number, start: number, dur: number, type: OscillatorType = '
   osc.stop(t0 + dur + 0.02)
 }
 
-export type SfxName = 'pick' | 'tick' | 'go' | 'attack' | 'roundEnd' | 'win'
+export type SfxName = 'pick' | 'tick' | 'go' | 'attack' | 'roundEnd' | 'win' | 'pop' | 'clear' | 'lock'
 
-export function sfx(name: SfxName): void {
+/** level: 연쇄 수나 줄 수. 높을수록 음이 올라간다. */
+export function sfx(name: SfxName, level = 1): void {
   if (muted) return
   try {
     if (!ctx) ctx = new AudioContext()
@@ -40,6 +41,14 @@ export function sfx(name: SfxName): void {
     } else if (name === 'roundEnd') {
       tone(520, 0, 0.15, 'triangle')
       tone(390, 0.15, 0.25, 'triangle')
+    } else if (name === 'pop') {
+      const base = 440 * Math.pow(2, Math.min(level, 10) / 6)
+      tone(base, 0, 0.14, 'triangle')
+      tone(base * 1.5, 0.07, 0.2, 'triangle')
+    } else if (name === 'clear') {
+      for (let i = 0; i <= level; i++) tone(520 * Math.pow(2, i / 5), i * 0.05, 0.16, 'triangle')
+    } else if (name === 'lock') {
+      tone(170, 0, 0.06, 'triangle', 0.05)
     } else if (name === 'win') {
       ;[523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.14, 0.25, 'triangle'))
     }

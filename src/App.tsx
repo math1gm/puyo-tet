@@ -7,8 +7,9 @@ export default function App() {
 
   useEffect(() => {
     const ui = new GameUi(ref.current!)
+    if (import.meta.env.DEV) Object.assign(window, { __ui: ui })
     return () => ui.dispose()
   }, [])
 
-  return <canvas ref={ref} role="application" aria-label="뿌요뿌요 × 테트리스 대결 게임" />
+  return <canvas ref={ref} role="application" aria-label="젤리 VS 블록 2인 대결 게임" />
 }

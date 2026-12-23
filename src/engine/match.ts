@@ -30,6 +30,8 @@ export class Match {
   kinds: [Kind, Kind] | null = null
   /** 0 또는 1이면 그 쪽이 이긴 판, -1이면 동시에 탈락해 다시 하는 판 */
   lastWinner: -1 | 0 | 1 = -1
+  /** 화면 연출용: 이번에 오간 공격. UI가 읽고 비운다. */
+  attacks: { from: Side; made: number; sent: number }[] = []
   private frame = 0
   private lastCountSec = 0
 
@@ -97,6 +99,7 @@ export class Match {
     this.kinds = [k0, k1]
     const seed = (Math.random() * 1e9) | 0
     this.boards = [createBoard(k0, seed + (k0 === 'puyo' ? 1 : 2)), createBoard(k1, seed + (k1 === 'puyo' ? 1 : 2))]
+    this.attacks = []
     this.roundMs = 0
     this.countMs = COUNT_MS
     this.lastCountSec = 4
@@ -142,6 +145,7 @@ export class Match {
         if (atk > 0) {
           const left = b.cancel(atk)
           if (left > 0) this.boards[(1 - p) as Side].addPending(left)
+          this.attacks.push({ from: p, made: atk, sent: left })
           this.play('attack')
         }
       }
